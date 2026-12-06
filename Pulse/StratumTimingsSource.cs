@@ -33,12 +33,9 @@ internal sealed class StratumTimingsSource(
     /// <summary>The one contract version this Pulse reads.</summary>
     internal const int ContractVersion = 1;
 
-    /// <summary>The first Stratum release that carries the reading contract, named in the warning a
-    /// Stratum without it earns.</summary>
-    /// <remarks>PLACEHOLDER. Stratum has not released the contract yet, so there is no version to
-    /// name. Replace the value with the first release that has it before the feature ships; nothing
-    /// else changes, the tests read this constant rather than a copy of it.</remarks>
-    internal const string MinimumStratumVersion = "<first release with the reading contract>";
+    /// <summary>The first stable Stratum release that carries the reading contract, named in the
+    /// warning a Stratum without it earns.</summary>
+    internal const string MinimumStratumVersion = "1.22.7-stratum.3";
 
     private const string MissingMembers = "Stratum's reading contract does not have the members its version promises";
 
