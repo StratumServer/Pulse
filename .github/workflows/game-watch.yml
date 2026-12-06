@@ -13,7 +13,7 @@ name: game-watch
 # This workflow changes nothing in the repo. It only reports: a version mismatch that still
 # builds and passes exits green with a notice; a version mismatch that fails to build or test
 # fails the job, which GitHub surfaces per the repo's own notification settings. Bumping
-# VS_VERSION in ci.yml, sonar.yml and release.yml once that happens is a separate, deliberate
+# VS_VERSION in ci.yml, sonar.yml, stratum.yml and release.yml once that happens is a separate, deliberate
 # change.
 #
 # GitHub only schedules a workflow that exists on the repository's default branch (main); a copy
@@ -159,7 +159,7 @@ jobs:
 
       - name: Newer stable found
         if: steps.compare.outputs.differs == 'true'
-        run: echo "::notice::Vintage Story ${{ steps.newest.outputs.version }} is out (ci.yml is pinned to ${{ steps.pinned.outputs.version }}) and Pulse builds and passes against it. Bump VS_VERSION in ci.yml, sonar.yml and release.yml when convenient."
+        run: echo "::notice::Vintage Story ${{ steps.newest.outputs.version }} is out (ci.yml is pinned to ${{ steps.pinned.outputs.version }}) and Pulse builds and passes against it. Bump VS_VERSION in ci.yml, sonar.yml, stratum.yml and release.yml when convenient."
 
       - name: Forced run complete
         if: steps.compare.outputs.differs == 'false' && inputs.force

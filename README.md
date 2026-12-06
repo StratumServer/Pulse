@@ -665,13 +665,15 @@ atlas run Pulse.Otlp.Scenarios/bin/Release/net10.0/Pulse.Otlp.Scenarios.dll
 ```
 
 One thing differs from `ci.yml`. `atlas run` runs every scenario in an assembly and cannot filter by
-category, so it also runs the three `Cost` scenarios in `Pulse.Scenarios`. They return at once
-unless `PULSE_MEASURE_ATTRIBUTION_COST=1` is set, but each still boots a server. `ci.yml` and
-`sonar.yml` run `dotnet test` with `--filter "Category!=Cost"`, which leaves them out; `release.yml`
-and `game-watch.yml` run the scenarios without it.
+category, so it also runs the `Cost` scenarios in `Pulse.Scenarios`. They return at once
+unless `PULSE_MEASURE_ATTRIBUTION_COST=1` (attribution) or `PULSE_MEASURE_STRATUM_COST=1` (Stratum)
+is set, but each still boots a server. `ci.yml` and `sonar.yml` run `dotnet test` with `--filter "Category!=Cost&Category!=Stratum"`, which leaves them out
+along with the Stratum classes; `release.yml` and `game-watch.yml` run the scenarios without it.
+The Stratum classes need a Stratum server, so they return at once unless `PULSE_STRATUM_SCENARIOS=1` is
+set, and the `Stratum` lane (`stratum.yml`) sets it.
 
 Each scenario class pins a loopback port in its config fixture, unique within its suite: 29464
-to 29486 across the two, kept below 32768 so that nothing the kernel assigns by itself can land
+to 29488 across the two, kept below 32768 so that nothing the kernel assigns by itself can land
 on one. One class binds the default 9464 instead, to prove the fallback when a config file will
 not parse, so a Pulse server already running on its default port on the same machine fails that
 class.

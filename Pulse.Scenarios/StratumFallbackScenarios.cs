@@ -56,6 +56,13 @@ public class StratumFallbackScenarios : AtlasScenarioBase
     [AtlasScenario]
     public async Task StratumTimings_OnAServerThatIsNotStratum_SayOnceThatTheyAreNotServed_AndChangeNothingElse()
     {
+        // The one thing this class is about. On a Stratum install the scenarios below would fail on
+        // the families they expect to be absent, which says nothing about what is wrong.
+        Assert.True(
+            StratumLane.Contract == null,
+            "this server is Stratum, and this class is about the one that is not. Run it on a vanilla install, "
+                + "or leave it out of the Stratum lane (--filter \"Category=Stratum\").");
+
         // About ten seconds at the default tick rate: nine bursts of the fixture's cycle, had one run.
         await World.Ticks(300);
 
