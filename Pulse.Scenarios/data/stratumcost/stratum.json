@@ -1,0 +1,11 @@
+{
+  "ConfigVersion": 4,
+  "ServerStats": {
+    "Enabled": false
+  },
+  "Performance": {
+    "Timings": {
+      "ReportTopEntries": 500
+    }
+  }
+}
