@@ -38,6 +38,11 @@ updates:
       # breaking major here would build and test green with nobody watching coverage.
       - dependency-name: "coverlet.*"
         update-types: ["version-update:semver-major"]
+      # 1.21 requires System.Diagnostics.DiagnosticSource 11, which the game's .NET 10 runtime
+      # cannot load beside its own 10.0, so Pulse OTLP does not load at all. Lift this once the
+      # game runs on .NET 11.
+      - dependency-name: "OpenTelemetry*"
+        versions: [">= 1.21.0"]
 
   - package-ecosystem: github-actions
     directory: /
