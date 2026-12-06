@@ -1,0 +1,160 @@
+name: stratum
+
+# Pulse's Stratum timings against a real Stratum server. ci.yml boots the game's own server, where
+# the feature must stay silent; only a Stratum server carries the reading contract the feature binds,
+# so the scenarios that prove it (Pulse.Scenarios, Category=Stratum) run here and nowhere else.
+#
+# A separate workflow on purpose, and not a required check: a new Stratum release, or Stratum's own
+# download going down, must not block a Pulse merge. Read the result of a run as information. If it
+# has been green for a few weeks, branch protection can ask for it.
+#
+# The lane prepares the server the way a Stratum owner does: the release's launcher is a few
+# megabytes, and its prepare-only mode downloads the game's own server of the release's base version
+# from the game's CDN and lays Stratum's patched files over it. The result is cached under the
+# Stratum version, so a run of an unchanged pin downloads nothing. Pulse is built against the game's
+# own server (VS_VERSION, which has to be at least Stratum's base version: the build's Newtonsoft
+# must not be older than the install's), and Atlas restages the API assembly of the Stratum install
+# over the build's copy before anything binds it.
+#
+# Every Monday at 06:00 UTC the lane runs against the newest stable Stratum release instead of the
+# pinned one, the way game-watch.yml does for the game, and says in its summary when that is not the
+# pin. Like game-watch.yml it only fires from the default branch, and it changes nothing in the
+# repository: bumping STRATUM_VERSION is a separate, deliberate change.
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ["docs/**", "**.md", "LICENSE"]
+  pull_request:
+    branches: [main, dev]
+    paths-ignore: ["docs/**", "**.md", "LICENSE"]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VS_VERSION: "1.22.7"
+  STRATUM_VERSION: "1.22.7-stratum.3"
+
+jobs:
+  stratum-lane:
+    name: Stratum scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pin, or on the weekly run the newest stable release. The tag is a third-party value that
+      # goes into a download URL and a cache key, so anything but the shape of a Stratum version stops
+      # the run here (game-watch.yml does the same for the game's version list).
+      - name: Choose the Stratum version
+        run: |
+          set -e
+          V="$STRATUM_VERSION"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            V="$(gh api repos/StratumServer/Stratum/releases/latest --jq .tag_name)"
+            V="${V#v}"
+          fi
+          echo "$V" | grep -qE '^[0-9]+(\.[0-9]+)*-stratum\.[0-9]+$' || { echo "::error::not a Stratum version: $V"; exit 1; }
+          echo "STRATUM_VERSION=$V" >> "$GITHUB_ENV"
+          if [ "$V" != "$STRATUM_VERSION" ]; then
+            echo "::notice::Stratum $V is out (this workflow pins $STRATUM_VERSION). Bump STRATUM_VERSION when convenient."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The game's own server, for the build only: same cache, same download as ci.yml.
+      - name: Cache Vintage Story server
+        id: cache-vs
+        uses: actions/cache@v6
+        with:
+          path: ~/vs
+          key: vs-server-linux-x64-${{ env.VS_VERSION }}
+
+      - name: Download Vintage Story server
+        if: steps.cache-vs.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          curl -sSL --proto '=https' --proto-redir '=https' -o vs_server.tar.gz "https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_${VS_VERSION}.tar.gz"
+          mkdir -p "$HOME/vs"
+          tar -xzf vs_server.tar.gz -C "$HOME/vs"
+
+      - name: Export VINTAGE_STORY
+        run: |
+          set -e
+          DLL_DIR="$(dirname "$(find "$HOME/vs" -name VintagestoryAPI.dll | head -1)")"
+          echo "VINTAGE_STORY=$DLL_DIR" >> "$GITHUB_ENV"
+          echo "Resolved VINTAGE_STORY=$DLL_DIR"
+
+      - name: Build
+        run: dotnet build Pulse.slnx -c Release
+
+      - name: Cache the prepared Stratum server
+        id: cache-stratum
+        uses: actions/cache@v6
+        with:
+          path: ~/stratum
+          key: stratum-server-linux-x64-${{ env.STRATUM_VERSION }}
+
+      # The launcher is a single-file, framework-dependent executable; it writes the server next to
+      # itself, so ~/stratum is both the launcher and the install the scenarios boot. Its tarball of
+      # the game's server is left out of the cache: nothing reads it once the install exists.
+      - name: Prepare the Stratum server
+        if: steps.cache-stratum.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          V="$STRATUM_VERSION"
+          curl -sSL --fail --proto '=https' --proto-redir '=https' -o stratum.zip "https://github.com/StratumServer/Stratum/releases/download/v${V}/stratum-${V}-linux-x64.zip"
+          mkdir -p "$HOME/stratum"
+          unzip -q stratum.zip -d "$HOME/stratum"
+          chmod +x "$HOME/stratum/StratumServer"
+          export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          "$HOME/stratum/StratumServer" --stratum-prepare-only --stratum-no-banner
+          rm -rf "$HOME/stratum/.vanilla-cache"
+
+      # A server that does not report itself as the Stratum of the pin is not what the scenarios
+      # below are about to test.
+      - name: Check the prepared server
+        run: |
+          set -e
+          export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          "$HOME/stratum/StratumServer" --stratum-version | tee stratum-version.txt
+          grep -q "$STRATUM_VERSION" stratum-version.txt
+          test -f "$HOME/stratum/VintagestoryAPI.dll"
+
+      # PULSE_STRATUM_SCENARIOS opts the Stratum classes in; their first assertion is that the server
+      # is Stratum. The Cost class is slow and is read by hand, so it stays out (Category!=Cost). The
+      # short TMPDIR matters: Stratum's metrics pipe is a Unix socket under it, whose path is limited
+      # to 108 characters. The fixtures pin ports 29487 and 29488, see ci.yml for why they are low.
+      - name: Stratum scenarios
+        run: |
+          set -e
+          export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          export VINTAGE_STORY="$HOME/stratum"
+          export PULSE_STRATUM_SCENARIOS=1
+          export TMPDIR="$(mktemp -d /tmp/pst.XXXX)"
+          dotnet test Pulse.Scenarios/Pulse.Scenarios.csproj -c Release --no-build \
+            --filter "Category=Stratum&Category!=Cost" \
+            --logger "trx;LogFileName=stratum-scenarios.trx" \
+            --results-directory TestResults
+
+      - name: Keep the test results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stratum-test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
