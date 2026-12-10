@@ -3,9 +3,6 @@
   "stryker-config": {
     "solution": "Pulse.slnx",
     "project": "Pulse.Otlp.csproj",
-    "test-projects": [
-      "Pulse.Otlp.Tests.csproj"
-    ],
     "mutate": [
       "!**/PulseOtlpModSystem.cs",
       "!**/ConfigUpgrade.cs"
