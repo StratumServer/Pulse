@@ -1,8 +1,6 @@
-using System.Text.Json;
 using Atlas.Api;
 using Atlas.XUnit;
 using Vintagestory.API.Common;
-using Vintagestory.API.MathTools;
 using Xunit;
 
 namespace Pulse.Scenarios;
@@ -50,7 +48,6 @@ public class AttributionCostScenarios : AtlasScenarioBase
     private const string OptInVariable = "PULSE_MEASURE_ATTRIBUTION_COST";
     private const int TargetEntities = 4000;
     private const int MeasuredTicks = 100;
-    private const double TickBudgetMs = 33.333;
     private const int Pairs = 3;
     private const int Port = 29475;
 
@@ -79,8 +76,6 @@ public class AttributionCostScenarios : AtlasScenarioBase
     // not reference Pulse's types, see this project's csproj).
     private const int DefaultBurstTicks = 10;
     private const int DefaultIntervalSeconds = 10;
-
-    private static readonly JsonSerializerOptions ReportFormat = new() { WriteIndented = true };
 
     private static bool OptedIn => Environment.GetEnvironmentVariable(OptInVariable) == "1";
 
@@ -118,9 +113,9 @@ public class AttributionCostScenarios : AtlasScenarioBase
         }
 
         ITestPlayer anchor = await World.JoinPlayer("load-anchor");
-        int spawned = SpawnCluster(anchor.Position, TargetEntities, DenseSpacingBlocks);
+        int spawned = CostSupport.SpawnCluster(World, anchor.Position, TargetEntities, DenseSpacingBlocks);
         await World.Ticks(InitialSettleTicks);
-        AssertLoadIsLive(spawned);
+        CostSupport.AssertLoadIsLive(World, spawned);
 
         TickMeasurement off = await World.MeasureTicks(MeasuredTicks);
 
@@ -176,19 +171,19 @@ public class AttributionCostScenarios : AtlasScenarioBase
             entitiesSpawned = spawned,
             loadShape = "dense",
             marksSeenOnEngineOnlyWindow = marksSeen,
-            off = Summarise(off),
-            engineOnly = Summarise(engineOnly),
-            onFull = Summarise(onFull),
+            off = CostSupport.Summarise(off),
+            engineOnly = CostSupport.Summarise(engineOnly),
+            onFull = CostSupport.Summarise(onFull),
             engineMarkingMs = engineMs,
-            engineMarkingPctOfBudget = engineMs / TickBudgetMs * 100,
+            engineMarkingPctOfBudget = engineMs / CostSupport.TickBudgetMs * 100,
             pulseOwnMsPerProfiledTick = pulseOwnMsPerTick,
-            pulseOwnPctOfBudget = pulseOwnMsPerTick / TickBudgetMs * 100,
+            pulseOwnPctOfBudget = pulseOwnMsPerTick / CostSupport.TickBudgetMs * 100,
             pulseOwnNote = "Pulse's own tick listener share (bookkeeping and the attribution fold "
                 + "together), from its own attribution at stopwatch resolution, not a difference of "
                 + "whole-millisecond MeasureTicks readings",
         };
 
-        await WriteReport("attribution-cost-engine-split.json", result);
+        await CostSupport.WriteReport("attribution-cost-engine-split.json", result);
 
         Assert.True(spawned > 0, "no load was spawned to measure against");
     }
@@ -198,9 +193,9 @@ public class AttributionCostScenarios : AtlasScenarioBase
     private async Task MeasureLoadShape(string shapeLabel, int spacingBlocks)
     {
         ITestPlayer anchor = await World.JoinPlayer("load-anchor");
-        int spawned = SpawnCluster(anchor.Position, TargetEntities, spacingBlocks);
+        int spawned = CostSupport.SpawnCluster(World, anchor.Position, TargetEntities, spacingBlocks);
         await World.Ticks(InitialSettleTicks);
-        AssertLoadIsLive(spawned);
+        CostSupport.AssertLoadIsLive(World, spawned);
 
         List<TickMeasurement> offs = [];
         List<TickMeasurement> ons = [];
@@ -237,7 +232,7 @@ public class AttributionCostScenarios : AtlasScenarioBase
             deltasMs[i] = ons[i].BusyTime.MedianMs - neighbourMeanMs;
         }
 
-        double medianDeltaMs = Median(deltasMs);
+        double medianDeltaMs = CostSupport.Median(deltasMs);
         double ticksPerSecond = offs[0].Passes / offs[0].WallTime.TotalSeconds;
 
         // A burst profiles BurstTicks + 1 ticks, not BurstTicks: the first tick after the flag
@@ -245,7 +240,7 @@ public class AttributionCostScenarios : AtlasScenarioBase
         // still ran and the engine still paid for it), and BurstTicks more are folded afterward.
         double burstTicks = DefaultBurstTicks + 1;
         double dutyFraction = burstTicks / (burstTicks + (DefaultIntervalSeconds * ticksPerSecond));
-        double offMedianMs = Median([.. offs.Select(o => o.BusyTime.MedianMs)]);
+        double offMedianMs = CostSupport.Median([.. offs.Select(o => o.BusyTime.MedianMs)]);
         double amortisedMs = offMedianMs + (dutyFraction * medianDeltaMs);
 
         var result = new
@@ -253,22 +248,22 @@ public class AttributionCostScenarios : AtlasScenarioBase
             entitiesSpawned = spawned,
             loadShape = shapeLabel,
             spacingBlocks,
-            tickBudgetMs = TickBudgetMs,
-            offWindows = offs.Select(Summarise).ToArray(),
-            onWindows = ons.Select(Summarise).ToArray(),
+            tickBudgetMs = CostSupport.TickBudgetMs,
+            offWindows = offs.Select(CostSupport.Summarise).ToArray(),
+            onWindows = ons.Select(CostSupport.Summarise).ToArray(),
             offBaselineTrendMs = offs.Select(o => o.BusyTime.MedianMs).ToArray(),
             pairedDeltasMs = deltasMs,
             medianPairedDeltaMs = medianDeltaMs,
-            medianPairedDeltaPctOfBudget = medianDeltaMs / TickBudgetMs * 100,
+            medianPairedDeltaPctOfBudget = medianDeltaMs / CostSupport.TickBudgetMs * 100,
             ticksPerSecond,
             defaultBurstTicks = DefaultBurstTicks,
             defaultIntervalSeconds = DefaultIntervalSeconds,
             dutyFractionAtDefault = dutyFraction,
             amortisedMsAtDefault = amortisedMs,
-            amortisedPctOfBudgetAtDefault = (amortisedMs - offMedianMs) / TickBudgetMs * 100,
+            amortisedPctOfBudgetAtDefault = (amortisedMs - offMedianMs) / CostSupport.TickBudgetMs * 100,
         };
 
-        await WriteReport($"attribution-cost-{shapeLabel}.json", result);
+        await CostSupport.WriteReport($"attribution-cost-{shapeLabel}.json", result);
 
         Assert.True(spawned > 0, "no load was spawned to measure against");
         Assert.True(
@@ -292,61 +287,6 @@ public class AttributionCostScenarios : AtlasScenarioBase
             && tickEntities.ChildRanges.TryGetValue("behaviors", out ProfileEntryRange? behaviours)
             && behaviours.Marks is { Count: > 0 };
 
-    private static object Summarise(TickMeasurement measurement) => new
-    {
-        measurement.Passes,
-        measurement.BusyTime.MedianMs,
-        measurement.BusyTime.P95Ms,
-    };
-
-    private static double Median(double[] values)
-    {
-        double[] sorted = [.. values.Order()];
-        int mid = sorted.Length / 2;
-        return sorted.Length % 2 == 0 ? (sorted[mid - 1] + sorted[mid]) / 2.0 : sorted[mid];
-    }
-
-    /// <summary>Asserts the spawned load is actually loaded and ticking, not just that
-    /// <c>SpawnEntity</c> was called: a despawn, an out-of-range placement or a chunk that never
-    /// loaded would leave the server measuring an idle world while still claiming a busy one.</summary>
-    private void AssertLoadIsLive(int spawned)
-    {
-        int loaded = World.Api.World.LoadedEntities.Count;
-        Assert.True(
-            loaded >= spawned,
-            $"only {loaded} entities are loaded, fewer than the {spawned} spawned; "
-                + "the load is not what this measurement thinks it is measuring against");
-    }
-
-    private static async Task WriteReport(string fileName, object result)
-    {
-        // Atlas sets the working directory to the VS install (VINTAGE_STORY) for the embedded
-        // server's own sake, so a relative path here would write into a live game install rather
-        // than next to the test output. This assembly's own directory is stable regardless.
-        string directory = Path.GetDirectoryName(typeof(AttributionCostScenarios).Assembly.Location)!;
-        string json = JsonSerializer.Serialize(result, ReportFormat);
-        await File.WriteAllTextAsync(Path.Combine(directory, fileName), json);
-        Console.WriteLine(json);
-    }
-
     private static void Skip()
         => Console.WriteLine($"Skipped: set {OptInVariable}=1 to run the real measurement (see class remarks).");
-
-    private int SpawnCluster(BlockPos origin, int target, int spacingBlocks)
-    {
-        int side = (int)Math.Ceiling(Math.Sqrt(target));
-        int half = side * spacingBlocks / 2;
-        int spawned = 0;
-        for (int x = 0; x < side && spawned < target; x++)
-        {
-            for (int z = 0; z < side && spawned < target; z++)
-            {
-                World.SpawnEntity(
-                    "game:chicken-hen", origin.Offset((x * spacingBlocks) - half, 1, (z * spacingBlocks) - half));
-                spawned++;
-            }
-        }
-
-        return spawned;
-    }
 }
